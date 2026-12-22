@@ -1,9 +1,11 @@
 // ═══════════════════════════════════════════════════════════════
-// Aries Petroleum Rewards — Apps Script Backend v3.2
+// Aries Petroleum Rewards — Apps Script Backend v3.3
 //
+// v3.3: repeat-confirm window 10 minutes (coffee and wash 3-get-1); the prompt shows when and
+//       by whom the earlier entry was added.
 // v3.2: wash 3-get-1 may be shared (one mobile or one plate for a family's cars), so several
 //       washes a day are normal. A staff add for the same mobile/plate within 2 minutes asks for
-//       confirmation (same as coffee) — no daily limit. Monthly memberships stay one wash per day.
+//       confirmation (same as coffee; 10 minutes since v3.3) — no daily limit. Monthly memberships stay one wash per day.
 // v3.1: old plate-only washes are counted at most once per plate per day (repeat taps while the
 //       old version showed nothing); the extra same-day rows are marked rejected and kept.
 //
@@ -57,9 +59,9 @@
 // ═══════════════════════════════════════════════════════════════
 
 const REWARDS_TOKEN = "aries_rewards_2026_v1";
-const API_VERSION = 32;
+const API_VERSION = 33;
 const TZ = "Australia/Melbourne";
-const REPEAT_WINDOW_MS = 2 * 60 * 1000;     // staff add for the same customer within this → confirm
+const REPEAT_WINDOW_MS = 10 * 60 * 1000;    // staff add for the same customer within this → confirm
 const REQUEST_CACHE_SECONDS = 6 * 60 * 60;  // CacheService maximum
 const REQUEST_LOG_SCAN = 1000;               // rows of RequestLog checked when the cache has no entry
 const RECEIPT_FOLDER_NAME = "Aries Rewards Receipts";
