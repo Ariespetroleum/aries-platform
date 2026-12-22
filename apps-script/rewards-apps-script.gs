@@ -1,5 +1,10 @@
 // ═══════════════════════════════════════════════════════════════
-// Aries Petroleum Rewards — Apps Script Backend v3.0
+// Aries Petroleum Rewards — Apps Script Backend v3.1
+//
+// v3.1: wash 3-get-1 — a second staff add for the same plate/mobile on the SAME DAY needs a
+//       confirmation (coffee keeps the 2-minute window). Old plate-only washes are counted at
+//       most once per plate per day; the extra same-day rows are marked rejected
+//       ("auto: same-day duplicate") and kept for the record.
 //
 // v3.0 (Dec 2026):
 //  - lookup: ONE request returns coffee + wash 3-get-1 + monthly + history for a mobile or a
@@ -51,7 +56,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const REWARDS_TOKEN = "aries_rewards_2026_v1";
-const API_VERSION = 30;
+const API_VERSION = 31;
 const TZ = "Australia/Melbourne";
 const REPEAT_WINDOW_MS = 2 * 60 * 1000;     // staff add for the same customer within this → confirm
 const REQUEST_CACHE_SECONDS = 6 * 60 * 60;  // CacheService maximum
@@ -81,6 +86,7 @@ const REWARD_EXTRA_COLUMNS = ["Plate"];
 const NOTE_RECORDED       = "Staff-recorded";            // phone given (counted, as before)
 const NOTE_RECORDED_PLATE = "Staff-recorded-plate";      // plate only, counted (v2.3+)
 const NOTE_PLATE_BACKFILL = "Staff-recorded-plate-backfilled"; // old plate-only row counted by applyPlateOnlyWashes()
+const NOTE_PLATE_DUPLICATE = "Staff-recorded-plate-duplicate";  // old plate-only row, same plate + same day → not counted
 
 // WashMonthlyMembers: 包月会员，主键 Plate
 // AnchorDay      = day of month renewals land on (original join day)
@@ -1322,6 +1328,34 @@ function recentStaffAdd_(sheetName, headers, match) {
   }
   return null;
 }
+// Wash 3-get-1: has this customer already had a confirmed wash recorded for `date`?
+// Rows are in time order, so the scan stops once CreatedAt is more than 2 days old.
+function sameDayWash_(phone, plate, date) {
+  const sh = getSheet("WashPurchases", WASH_HEADERS);
+  const last = sh.getLastRow();
+  if (last < 2) return null;
+  const h = getHeaders(sh);
+  const n = Math.min(500, last - 1);
+  const vals = sh.getRange(last - n + 1, 1, n, h.length).getValues();
+  const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;
+  const key = plateKey_(plate);
+  for (let i = vals.length - 1; i >= 0; i--) {
+    const r = rowObj(h, vals[i]);
+    const t = Object.prototype.toString.call(r.CreatedAt) === "[object Date]" ? r.CreatedAt.getTime() : Date.parse(String(r.CreatedAt));
+    if (!isNaN(t) && t < cutoff) break;
+    if (String(r.Plan).toLowerCase() === "monthly" || String(r.Status).toLowerCase() !== "done") continue;
+    if (ymd(r.WashDate) !== date) continue;
+    const same = (phone && matchPhone(r.Phone, phone)) || (key && plateKey_(r.Plate) === key);
+    if (!same) continue;
+    const at = isNaN(t) ? "" : Utilities.formatDate(new Date(t), TZ, "HH:mm");
+    return { at, by: String(r.ConfirmedBy || "") };
+  }
+  return null;
+}
+function sameDayReply_(hit) {
+  return { success:false, code:"recent_duplicate", lastAt: hit.at, lastBy: hit.by,
+    error:`A wash was already added today${hit.at ? " at " + hit.at : ""}${hit.by ? " by " + hit.by : ""}. Add another? / 今天${hit.at ? " " + hit.at : ""}${hit.by ? " 已由 " + hit.by + " " : " 已"}登记过一次洗车，确定再登记一次？` };
+}
 function repeatReply_(hit) {
   return { success:false, code:"recent_duplicate", lastAt: hit.at, lastBy: hit.by,
     error:`Already added at ${hit.at}${hit.by ? " by " + hit.by : ""}. Add again? / ${hit.at}${hit.by ? " " + hit.by : ""} 刚刚已登记过，确定再登记一次？` };
@@ -1385,10 +1419,8 @@ function staffAddWash(d) {
   if (!phone && !plate) return { success:false, error:"phone or plate required" };
 
   if (!d.confirmRepeat) {
-    const hit = recentStaffAdd_("WashPurchases", WASH_HEADERS, r =>
-      String(r.Plan).toLowerCase() === "reward" &&
-      (phone ? matchPhone(r.Phone, phone) : (!normalizePhone(r.Phone) && plateKey_(r.Plate) === plateKey_(plate))));
-    if (hit) return repeatReply_(hit);
+    const hit = sameDayWash_(phone, plate, ymd(date) || today());
+    if (hit) return sameDayReply_(hit);
   }
 
   // Which member this wash counts for — decided BEFORE the new row is written,
@@ -1718,6 +1750,8 @@ function applyCleanupMonthlyColumns() {
 //   (Plan "reward", Status "done", Phone empty, Notes "Staff-recorded") but never
 //   counted it. These two functions find those rows.
 //
+//   At most ONE wash per plate per day is counted; other rows of that day are marked
+//   rejected ("auto: same-day duplicate") and kept.
 //   1) Run previewPlateOnlyWashes()  → writes NOTHING, lists what would be counted.
 //   2) Check the log. Then run applyPlateOnlyWashes() ONCE.
 //      Each counted row's Notes becomes "Staff-recorded-plate-backfilled", so running
@@ -1740,6 +1774,13 @@ function plateOnlyBacklog_() {
     if (!p) continue;
     (byPlate[p] = byPlate[p] || []).push({ row: i + 1, date: ymd(r.WashDate), by: String(r.ConfirmedBy || "") });
   }
+  // At most one counted wash per plate per day: the first row of each day counts,
+  // the other rows of that day are same-day duplicates (repeat taps while the old version
+  // showed nothing).
+  Object.keys(byPlate).forEach(p => {
+    const seen = {};
+    byPlate[p].forEach(x => { x.dup = !!seen[x.date]; seen[x.date] = true; });
+  });
   return { ws, wh, byPlate };
 }
 
@@ -1747,16 +1788,19 @@ function previewPlateOnlyWashes() {
   const b = plateOnlyBacklog_();
   const plates = Object.keys(b.byPlate);
   let total = 0;
+  let dups = 0;
   plates.forEach(p => {
-    const rows = b.byPlate[p];
-    total += rows.length;
+    const rows = b.byPlate[p], keep = rows.filter(x => !x.dup), dup = rows.length - keep.length;
+    total += keep.length; dups += dup;
     const f = findRewardMember_("", p, false);
     const target = f.m ? (f.phone ? `existing member ${f.phone}` : `existing plate member ${p}`)
                        : (f.phone ? `new member for phone ${f.phone}` : `new plate member ${p}`);
     const before = f.m ? (Number(f.m.ConfirmedWashes) || 0) : 0;
-    Logger.log(`${p}: ${rows.length} uncounted wash(es) [${rows.map(x => x.date + " " + x.by).join(", ")}] → ${target}, ${before} → ${before + rows.length}`);
+    Logger.log(`${p}: count ${keep.length} [${keep.map(x => x.date + " " + x.by).join(", ")}]` +
+               (dup ? `, ${dup} same-day duplicate(s) not counted` : "") +
+               ` → ${target}, ${before} → ${before + keep.length}`);
   });
-  Logger.log(`Preview only — nothing written. ${total} wash(es) on ${plates.length} plate(s) would be counted.`);
+  Logger.log(`Preview only — nothing written. ${total} wash(es) on ${plates.length} plate(s) would be counted; ${dups} same-day duplicate row(s) would be marked rejected.`);
 }
 
 function applyPlateOnlyWashes() {
@@ -1764,18 +1808,27 @@ function applyPlateOnlyWashes() {
   lock.waitLock(30000);
   try {
     const b = plateOnlyBacklog_();
-    const noteCol = col(b.wh, "Notes");
-    let total = 0;
+    const noteCol = col(b.wh, "Notes"), statusCol = col(b.wh, "Status");
+    const rejAtCol = col(b.wh, "RejectedAt"), rejByCol = col(b.wh, "RejectedBy");
+    let total = 0, dups = 0;
     Object.keys(b.byPlate).forEach(p => {
-      const rows = b.byPlate[p];
+      const rows = b.byPlate[p], keep = rows.filter(x => !x.dup);
+      rows.filter(x => x.dup).forEach(x => {
+        b.ws.getRange(x.row, noteCol).setValue(NOTE_PLATE_DUPLICATE);
+        b.ws.getRange(x.row, statusCol).setValue("rejected");
+        if (rejAtCol) b.ws.getRange(x.row, rejAtCol).setValue(nowTs());
+        if (rejByCol) b.ws.getRange(x.row, rejByCol).setValue("auto: same-day duplicate");
+        dups++;
+      });
+      if (!keep.length) return;
       const f = findRewardMember_("", p, true);
-      const out = addRewardWash_(f, rows.length);
-      rows.forEach(x => b.ws.getRange(x.row, noteCol).setValue(NOTE_PLATE_BACKFILL));
-      total += rows.length;
-      Logger.log(`${p}: counted ${rows.length} → now ${out.confirmedWashes} wash(es), ${out.freePending} free wash(es) waiting`);
+      const out = addRewardWash_(f, keep.length);
+      keep.forEach(x => b.ws.getRange(x.row, noteCol).setValue(NOTE_PLATE_BACKFILL));
+      total += keep.length;
+      Logger.log(`${p}: counted ${keep.length}${rows.length > keep.length ? ` (${rows.length - keep.length} same-day duplicate(s) marked rejected)` : ""} → now ${out.confirmedWashes} wash(es), ${out.freePending} free wash(es) waiting`);
     });
     SpreadsheetApp.flush();
-    Logger.log(`Done — ${total} old plate-only wash(es) counted.`);
+    Logger.log(`Done — ${total} old plate-only wash(es) counted, ${dups} same-day duplicate row(s) marked rejected.`);
   } finally {
     lock.releaseLock();
   }
