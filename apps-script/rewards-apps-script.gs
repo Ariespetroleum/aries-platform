@@ -1,10 +1,11 @@
 // ═══════════════════════════════════════════════════════════════
-// Aries Petroleum Rewards — Apps Script Backend v3.1
+// Aries Petroleum Rewards — Apps Script Backend v3.2
 //
-// v3.1: wash 3-get-1 — a second staff add for the same plate/mobile on the SAME DAY needs a
-//       confirmation (coffee keeps the 2-minute window). Old plate-only washes are counted at
-//       most once per plate per day; the extra same-day rows are marked rejected
-//       ("auto: same-day duplicate") and kept for the record.
+// v3.2: wash 3-get-1 may be shared (one mobile or one plate for a family's cars), so several
+//       washes a day are normal. A staff add for the same mobile/plate within 2 minutes asks for
+//       confirmation (same as coffee) — no daily limit. Monthly memberships stay one wash per day.
+// v3.1: old plate-only washes are counted at most once per plate per day (repeat taps while the
+//       old version showed nothing); the extra same-day rows are marked rejected and kept.
 //
 // v3.0 (Dec 2026):
 //  - lookup: ONE request returns coffee + wash 3-get-1 + monthly + history for a mobile or a
@@ -56,7 +57,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const REWARDS_TOKEN = "aries_rewards_2026_v1";
-const API_VERSION = 31;
+const API_VERSION = 32;
 const TZ = "Australia/Melbourne";
 const REPEAT_WINDOW_MS = 2 * 60 * 1000;     // staff add for the same customer within this → confirm
 const REQUEST_CACHE_SECONDS = 6 * 60 * 60;  // CacheService maximum
@@ -1328,34 +1329,6 @@ function recentStaffAdd_(sheetName, headers, match) {
   }
   return null;
 }
-// Wash 3-get-1: has this customer already had a confirmed wash recorded for `date`?
-// Rows are in time order, so the scan stops once CreatedAt is more than 2 days old.
-function sameDayWash_(phone, plate, date) {
-  const sh = getSheet("WashPurchases", WASH_HEADERS);
-  const last = sh.getLastRow();
-  if (last < 2) return null;
-  const h = getHeaders(sh);
-  const n = Math.min(500, last - 1);
-  const vals = sh.getRange(last - n + 1, 1, n, h.length).getValues();
-  const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;
-  const key = plateKey_(plate);
-  for (let i = vals.length - 1; i >= 0; i--) {
-    const r = rowObj(h, vals[i]);
-    const t = Object.prototype.toString.call(r.CreatedAt) === "[object Date]" ? r.CreatedAt.getTime() : Date.parse(String(r.CreatedAt));
-    if (!isNaN(t) && t < cutoff) break;
-    if (String(r.Plan).toLowerCase() === "monthly" || String(r.Status).toLowerCase() !== "done") continue;
-    if (ymd(r.WashDate) !== date) continue;
-    const same = (phone && matchPhone(r.Phone, phone)) || (key && plateKey_(r.Plate) === key);
-    if (!same) continue;
-    const at = isNaN(t) ? "" : Utilities.formatDate(new Date(t), TZ, "HH:mm");
-    return { at, by: String(r.ConfirmedBy || "") };
-  }
-  return null;
-}
-function sameDayReply_(hit) {
-  return { success:false, code:"recent_duplicate", lastAt: hit.at, lastBy: hit.by,
-    error:`A wash was already added today${hit.at ? " at " + hit.at : ""}${hit.by ? " by " + hit.by : ""}. Add another? / 今天${hit.at ? " " + hit.at : ""}${hit.by ? " 已由 " + hit.by + " " : " 已"}登记过一次洗车，确定再登记一次？` };
-}
 function repeatReply_(hit) {
   return { success:false, code:"recent_duplicate", lastAt: hit.at, lastBy: hit.by,
     error:`Already added at ${hit.at}${hit.by ? " by " + hit.by : ""}. Add again? / ${hit.at}${hit.by ? " " + hit.by : ""} 刚刚已登记过，确定再登记一次？` };
@@ -1418,9 +1391,14 @@ function staffAddWash(d) {
   const date      = String(d.date || today()).trim();
   if (!phone && !plate) return { success:false, error:"phone or plate required" };
 
+  // Shared 3-get-1 (family cars on one mobile/plate): several washes a day are fine.
+  // Only a repeat within REPEAT_WINDOW_MS (a second tap) needs a confirmation.
   if (!d.confirmRepeat) {
-    const hit = sameDayWash_(phone, plate, ymd(date) || today());
-    if (hit) return sameDayReply_(hit);
+    const key = plateKey_(plate);
+    const hit = recentStaffAdd_("WashPurchases", WASH_HEADERS, r =>
+      String(r.Plan).toLowerCase() === "reward" &&
+      (phone ? matchPhone(r.Phone, phone) : (!normalizePhone(r.Phone) && plateKey_(r.Plate) === key)));
+    if (hit) return repeatReply_(hit);
   }
 
   // Which member this wash counts for — decided BEFORE the new row is written,
