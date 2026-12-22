@@ -341,7 +341,8 @@ const S = {
     rfPlate:'Plate', rfTier:'Membership', rfJoined:'Start Date', rfExpiry:'Expiry Date',
     rfTotalWashes:'Total Washes Confirmed',
     freeCoffeeReady:'\uD83C\uDF89 Free coffee ready \u2014 ask customer to show you the rewards screen.',
-    freeWashReady:'\uD83C\uDF89 Free wash ready \u2014 confirm plate number with customer.',
+    freeWashReady:'\uD83C\uDF89 Free wash ready \u2014 confirm mobile number with customer.',
+    freeWashReadyPlate:'\uD83C\uDF89 Free wash ready \u2014 confirm plate number with customer.',
     redeemCoffeeBtn:'\u2713 Mark Free Coffee as Redeemed',
     redeemWashBtn:'\u2713 Mark Free Wash as Redeemed',
     confirmMonthlyWashBtn:"\u2713 Record Today's Wash",
@@ -388,6 +389,7 @@ const S = {
     addErr:'Could not add. Please try again.',
     notFoundAddCoffee:'No record found. A new member will be created.',
     notFoundAddWash:'No record found. A new member will be created.',
+    notFoundAddWashPlate:'No record for this plate. A new member will be created — no mobile needed.',
     clearName:'Tap to change name',
   },
   zh:{
@@ -406,7 +408,7 @@ const S = {
     toastConfirmed:'\u5DF2\u786E\u8BA4\uFF01', toastRejected:'\u5DF2\u62D2\u7EDD',
     toastErr:'\u64CD\u4F5C\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5',
     alreadyWashed:'\u8BE5\u8F66\u724C\u4ECA\u5929\u5DF2\u6D17\u8F66\uFF0C\u5305\u6708\u4F1A\u5458\u6BCF\u65E5\u9650\u4E00\u6B21\u3002',
-    searchCoffeeTitle:'\u2615 \u548C\u5496\u5561\u96C6\u70B9\u8FDB\u5EA6',
+    searchCoffeeTitle:'\u2615 \u5496\u5561\u96C6\u70B9\u8FDB\u5EA6',
     searchWashTitle:'\uD83D\uDE97 \u6D17\u4E09\u9001\u4E00\u8FDB\u5EA6',
     searchMonthlyTitle:'\uD83D\uDCB3 \u5305\u6708\u4F1A\u5458\u67E5\u8BE2',
     lblMonthlySearchLabel:'\u8F66\u724C\u53F7\u7801\u6216\u624B\u673A\u53F7',
@@ -434,6 +436,7 @@ const S = {
     rfTotalWashes:'\u5DF2\u786E\u8BA4\u603B\u6D17\u8F66\u6B21\u6570',
     freeCoffeeReady:'\uD83C\uDF89 \u514D\u8D39\u548C\u5496\u5561\u5DF2\u89E3\u9501 \u2014 \u8BF7\u8BA9\u987E\u5BA2\u51FA\u793A\u5956\u52B1\u9875\u9762\u3002',
     freeWashReady:'\uD83C\uDF89 \u514D\u8D39\u6D17\u8F66\u5DF2\u89E3\u9501 \u2014 \u8BF7\u6838\u5BF9\u987E\u5BA2\u624B\u673A\u53F7\u3002',
+    freeWashReadyPlate:'\uD83C\uDF89 免费洗车已解锁 — 请核对车牌号。',
     redeemCoffeeBtn:'\u2713 \u6807\u8BB0\u514D\u8D39\u548C\u5496\u5561\u5DF2\u9886\u53D6',
     redeemWashBtn:'\u2713 \u6807\u8BB0\u514D\u8D39\u6D17\u8F66\u5DF2\u4F7F\u7528',
     confirmMonthlyWashBtn:'\u2713 \u8BB0\u5F55\u4ECA\u65E5\u6D17\u8F66',
@@ -480,6 +483,7 @@ const S = {
     addErr:'\u767B\u8BB0\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002',
     notFoundAddCoffee:'\u672A\u627E\u5230\u8BE5\u624B\u673A\u53F7\uFF0C\u5C06\u81EA\u52A8\u5EFA\u7ACB\u65B0\u4F1A\u5458\u6863\u6848\u3002',
     notFoundAddWash:'\u672A\u627E\u5230\u8BE5\u624B\u673A\u53F7\uFF0C\u5C06\u81EA\u52A8\u5EFA\u7ACB\u65B0\u4F1A\u5458\u6863\u6848\u3002',
+    notFoundAddWashPlate:'未找到该车牌，登记后将按车牌自动建档，无需手机号。',
     clearName:'\u70B9\u51FB\u66F4\u6539\u540D\u5B57',
   }
 };
@@ -569,18 +573,31 @@ function refreshPending(){
   loadPending();
 }
 
-async function loadPending(){
-  document.getElementById('pending-loading').style.display='block';
-  document.getElementById('pending-content').style.display='none';
+let pendingBusy=false;
+async function loadPending(quiet){
+  if(pendingBusy) return;
+  pendingBusy=true;
+  const loading=document.getElementById('pending-loading');
+  if(!quiet){
+    loading.innerHTML=`<span class="spinner"></span><span id="loading-txt">${t().loading}</span>`;
+    loading.style.display='block';
+    document.getElementById('pending-content').style.display='none';
+  }
   try{
-    const url=`${API_URL}?action=getPendingAll&location=${encodeURIComponent(station)}&token=${API_TOKEN}&t=${Date.now()}`;
-    const res=await fetch(url);
-    const data=await res.json();
+    const data=await getJSON(`${API_URL}?action=getPendingAll&location=${encodeURIComponent(station)}&token=${API_TOKEN}&t=${Date.now()}`);
     renderPending(data);
   }catch(e){
-    document.getElementById('pending-loading').innerHTML=`<span style="color:var(--sinopec-red)">${t().toastErr}</span>`;
-  }
+    if(!quiet) loading.innerHTML=`<span style="color:var(--sinopec-red)">${t().toastErr}</span>`;
+    const rb=document.getElementById('refresh-btn'); if(rb) rb.disabled=false;
+  }finally{ pendingBusy=false; }
 }
+// Keep the pending count / alert banner current without staff pressing refresh.
+// Quiet refresh: never while a confirm/reject is in progress on the pending tab.
+setInterval(()=>{
+  if(!station || document.hidden) return;
+  if(document.querySelector('#pane-pending .action-btn:disabled')) return;
+  loadPending(true);
+}, 60000);
 
 function renderPending(data){
   const L=t();
@@ -683,11 +700,52 @@ function renderPending(data){
 }
 
 async function apiPost(body, staffName){
-  const r=await fetch(API_URL,{method:'POST',body:JSON.stringify({...body,token:API_TOKEN,staffName:staffName||'Staff'})});
-  return r.json();
+  return postWrite({...body, staffName:staffName||'Staff'});
 }
 
-function setActions(id,html){ document.getElementById('actions-'+id).innerHTML=html; }
+/* ── Network helpers ──
+   getJSON: GET with a timeout.
+   postWrite: every write carries a requestId. If the connection drops before the reply,
+   it is sent once more with the SAME requestId — the backend (v3+) answers from its log
+   instead of applying it twice. If the backend says the same customer was just added
+   ("recent_duplicate"), staff are asked to confirm before it is sent again. */
+async function getJSON(url, ms){
+  const ctl=new AbortController();
+  const timer=setTimeout(()=>ctl.abort(), ms||20000);
+  try{ const r=await fetch(url,{signal:ctl.signal}); return await r.json(); }
+  finally{ clearTimeout(timer); }
+}
+function newRequestId(){
+  return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36)+Math.random().toString(36).slice(2));
+}
+async function postWrite(body){
+  const payload={...body, station, date:todayStr(), token:API_TOKEN, requestId:newRequestId()};
+  const send=async()=>{ const r=await fetch(API_URL,{method:'POST',body:JSON.stringify(payload)}); return r.json(); };
+  let data;
+  try{ data=await send(); }
+  catch(e){ await new Promise(r=>setTimeout(r,1200)); data=await send(); }   // same requestId → never counted twice
+  if(data && data.code==='recent_duplicate' && !payload.confirmRepeat){
+    if(!confirm(data.error)) return {success:false, cancelled:true};
+    payload.confirmRepeat=true;
+    data=await send();
+  }
+  return data||{};
+}
+// Button wrapper for a write: disables the button, runs it, restores the button on failure
+async function runWrite(btn, label, body, onSuccess, errMsg){
+  btn.disabled=true; btn.textContent='\u2026';
+  try{
+    const data=await postWrite(body);
+    if(data.success){ await onSuccess(data); return data; }
+    btn.disabled=false; btn.textContent=label;
+    if(!data.cancelled) showToast(data.error||errMsg,'error');
+    return data;
+  }catch(e){ btn.disabled=false; btn.textContent=label; showToast(errMsg,'error'); return {}; }
+}
+// Safe JS string argument inside an onclick="…" attribute
+function jsq(v){ return esc(JSON.stringify(String(v==null?'':v))); }
+
+function setActions(id,html){ const el=document.getElementById('actions-'+id); if(el) el.innerHTML=html; }
 
 async function confirmCoffee(id){
   const L=t();
@@ -754,10 +812,11 @@ function renderWashActions(id){
 }
 
 /* ── Unified lookup: one box for mobile OR plate ──
-   Mobile → coffee + wash 3-get-1 + monthly, all in parallel.
-   Plate  → wash 3-get-1 + monthly; if either record has a mobile, coffee is checked with it. */
+   Backend v3+: ONE "lookup" request returns coffee + wash 3-get-1 + monthly + history.
+   Older backend: falls back to the separate searches (same cards, more requests). */
 let lastQuery = '';
 let searchBusy = false;
+let searchSeq = 0;
 
 async function unifiedSearch(rawIn){
   const L=t();
@@ -773,97 +832,127 @@ async function unifiedSearch(rawIn){
   if(searchBusy) return;
   searchBusy=true;
   lastQuery=raw;
+  const seq=++searchSeq;
   const btn=document.getElementById('unified-search-btn');
   btn.disabled=true;
-  boxes.forEach(b=>b.innerHTML='');
   const isPhone=/^(04|4)\d{8}$/.test(raw);
+  const phone=isPhone?normalizePhone(raw):'';
+  hint.innerHTML=isPhone?L.hintPhone(esc(phone)):L.hintPlate(esc(raw));
+  boxes.forEach(b=>b.innerHTML='');
+  document.getElementById('wash-result').innerHTML=`<div class="loading"><span class="spinner"></span>${L.loading}</div>`;
   try{
-    if(isPhone){
-      const phone=normalizePhone(raw);
-      hint.innerHTML=L.hintPhone(esc(phone));
-      await Promise.all([ searchCoffee(phone), searchWash(phone,''), searchPlate(phone,'') ]);
-      await loadHistory(phone,'');
-    } else {
-      hint.innerHTML=L.hintPlate(esc(raw));
-      const [w,m]=await Promise.all([ searchWash('',raw), searchPlate('',raw) ]);
-      const linked=normalizePhone((w&&w.found&&w.phone)||(m&&m.found&&m.phone)||'');
-      if(linked){
-        hint.innerHTML=L.hintPlateLinked(esc(raw),esc(linked));
-        // No membership yet for this plate → pre-fill the activation form with the mobile from the wash record
-        if(m && !m.found){
-          const mfPhone=document.getElementById('mf-phone');
-          if(mfPhone && !mfPhone.value) mfPhone.value=linked;
-        }
-        await searchCoffee(linked, raw);
-        await loadHistory(linked, raw);
-      }
+    let d=null;
+    try{
+      d=await getJSON(`${API_URL}?action=lookup&q=${encodeURIComponent(raw)}&token=${API_TOKEN}&t=${Date.now()}`);
+    }catch(e){ d=null; }
+    if(seq!==searchSeq) return;
+    if(d && d.success && d.apiVersion>=30){
+      const plate=isPhone?'':d.query;
+      const linked=d.linkedPhone||'';
+      if(!isPhone && linked) hint.innerHTML=L.hintPlateLinked(esc(plate),esc(linked));
+      renderWash(d.wash, phone, plate);
+      renderMonthly(d.monthly, phone, plate);
+      if(isPhone) renderCoffee(d.coffee, phone, '');
+      else if(linked) renderCoffee(d.coffee, linked, plate);
+      if(!isPhone && linked && !d.monthly.found) prefillMonthlyPhone(linked);
+      renderHistoryBox(d.history);
+      return;
     }
+    if(d && d.error && d.error!=='Unknown action'){            // backend answered with a real error
+      document.getElementById('wash-result').innerHTML=`<div class="err-inline">${esc(d.error)}</div>`;
+      return;
+    }
+    await legacySearch(isPhone, phone, raw, seq);               // backend older than v3.0
   }finally{
-    searchBusy=false;
-    btn.disabled=false;
+    if(seq===searchSeq){ searchBusy=false; btn.disabled=false; }
+  }
+}
+
+// Separate searches — only used while the backend is older than v3.0
+async function legacySearch(isPhone, phone, raw, seq){
+  const L=t(), hint=document.getElementById('unified-hint');
+  const q=(a,k,v)=>getJSON(`${API_URL}?action=${a}&${k}=${encodeURIComponent(v)}&token=${API_TOKEN}`).catch(()=>null);
+  if(isPhone){
+    const [c,w,m]=await Promise.all([ q('searchCoffee','phone',phone), q('searchWashReward','phone',phone), q('searchMonthlyByPhone','phone',phone) ]);
+    if(seq!==searchSeq) return;
+    renderCoffee(c, phone, ''); renderWash(w, phone, ''); renderMonthly(m, phone, '');
+    const h=await q('getCustomerProgress','phone',phone);
+    if(seq===searchSeq) renderHistoryBox(h&&h.history);
+  } else {
+    const [w,m]=await Promise.all([ q('searchWashByPlate','plate',raw), q('searchPlate','plate',raw) ]);
+    if(seq!==searchSeq) return;
+    renderWash(w, '', raw); renderMonthly(m, '', raw);
+    const linked=normalizePhone((w&&w.found&&w.phone)||(m&&m.found&&m.phone)||'');
+    if(linked){
+      hint.innerHTML=L.hintPlateLinked(esc(raw),esc(linked));
+      if(m && !m.found) prefillMonthlyPhone(linked);
+      const c=await q('searchCoffee','phone',linked);
+      if(seq!==searchSeq) return;
+      renderCoffee(c, linked, raw);
+      const h=await getJSON(`${API_URL}?action=getCustomerProgress&phone=${encodeURIComponent(linked)}&plate=${encodeURIComponent(raw)}&token=${API_TOKEN}`).catch(()=>null);
+      if(seq===searchSeq) renderHistoryBox(h&&h.history);
+    }
   }
 }
 
 function rerunSearch(){ return lastQuery ? unifiedSearch(lastQuery) : Promise.resolve(); }
 
-async function loadHistory(phone, plate){
-  const box=document.getElementById('history-result');
-  const histData=await fetchHistory(phone, plate);
-  const hist=histData?.history||[];
-  box.innerHTML = hist.length ? `<div class="result-card history-card">${renderHistory(hist, t())}</div>` : '';
+function prefillMonthlyPhone(phone){
+  const el=document.getElementById('mf-phone');
+  if(el && !el.value) el.value=phone;
 }
 
-async function searchCoffee(phone, viaPlate){
+function renderHistoryBox(hist){
+  const box=document.getElementById('history-result');
+  box.innerHTML = (hist&&hist.length) ? `<div class="result-card history-card">${renderHistory(hist, t())}</div>` : '';
+}
+
+function renderCoffee(data, phone, viaPlate){
   const L=t();
   const box=document.getElementById('coffee-result');
-  if(!phone){ box.innerHTML=''; return null; }
-  box.innerHTML=`<div class="loading"><span class="spinner"></span>${L.loading}</div>`;
+  if(!phone){ box.innerHTML=''; return; }
+  if(!data){ box.innerHTML=`<div class="err-inline">${L.toastErr}</div>`; return; }
   const linkedNote = viaPlate ? `<div class="linked-note">🔗 ${L.linkedPhoneNote(esc(phone),esc(viaPlate))}</div>` : '';
-  try{
-    const url=`${API_URL}?action=searchCoffee&phone=${encodeURIComponent(phone)}&token=${API_TOKEN}`;
-    const res=await fetch(url); const data=await res.json();
-    if(!data.found){
-      box.innerHTML=`
-        <div class="result-card">
-          <div class="result-card-title">${L.searchCoffeeTitle}</div>
-          ${linkedNote}
-          <div style="font-size:13px;color:var(--muted);margin-bottom:12px">${L.notFoundAddCoffee}</div>
-          <button class="redeem-btn" onclick="staffAddCoffee('${esc(phone)}',this)">${L.addCoffeeBtn}</button>
-        </div>`;
-      return data;
-    }
-    const c=data.confirmedPurchases||0;
-    const mod=c%5; const remaining=5-mod;
-    const rewardReady=data.rewardReady||false;
-    const freePending=data.freePending||0;
-    let track='';
-    for(let i=0;i<5;i++){
-      track+=`<div class="prog-dot${i<mod?' lit-green':''}">${i<mod?'\u2713':i+1}</div>`;
-      if(i<4) track+='<span class="prog-arrow">\u203A</span>';
-    }
-    track+=`<span class="prog-arrow">\u203A</span><div class="prog-free prog-free-green">FREE</div>`;
+  if(!data.found){
     box.innerHTML=`
       <div class="result-card">
         <div class="result-card-title">${L.searchCoffeeTitle}</div>
         ${linkedNote}
-        <div class="result-row"><span class="result-key">${L.rfName}</span><span class="result-val">${esc(data.name||'\u2014')}</span></div>
-        <div class="result-row"><span class="result-key">${L.rfPhone}</span><span class="result-val">${esc(data.phone||'')}</span></div>
-        <div class="result-row"><span class="result-key">${L.rfConfirmed}</span><span class="result-val blue">${c}</span></div>
-        <div class="result-row"><span class="result-key">${L.rfRedeemed}</span><span class="result-val">${data.freeRedeemed||0}</span></div>
-        <div class="prog-track">${track}</div>
-        <div class="prog-lbl">${rewardReady?'':L.coffeeProgressLbl(mod,remaining)}</div>
-        ${rewardReady
-          ? `<div class="prog-free-banner">
-               ${L.freeCoffeeReady}
-               ${freePending>1?`<span style="font-size:11px;display:block;margin-top:4px;opacity:.8">(${freePending} ${L.freePendingCount})</span>`:''}
-             </div>
-             <button class="redeem-btn" onclick="redeemCoffee('${esc(phone)}',this)">${L.redeemCoffeeBtn}</button>`
-          : ''}
-        <button class="redeem-btn" style="margin-top:10px;background:linear-gradient(135deg,#0369a1,#075985)"
-          onclick="staffAddCoffee('${esc(phone)}',this)">${L.addCoffeeBtn}</button>
+        <div style="font-size:13px;color:var(--muted);margin-bottom:12px">${L.notFoundAddCoffee}</div>
+        <button class="redeem-btn" onclick="staffAddCoffee(${jsq(phone)},this)">${L.addCoffeeBtn}</button>
       </div>`;
-    return data;
-  }catch(e){ box.innerHTML=`<div class="err-inline">${L.toastErr}</div>`; return null; }
+    return;
+  }
+  const c=data.confirmedPurchases||0;
+  const mod=c%5; const remaining=5-mod;
+  const rewardReady=data.rewardReady||false;
+  const freePending=data.freePending||0;
+  let track='';
+  for(let i=0;i<5;i++){
+    track+=`<div class="prog-dot${i<mod?' lit-green':''}">${i<mod?'\u2713':i+1}</div>`;
+    if(i<4) track+='<span class="prog-arrow">\u203A</span>';
+  }
+  track+=`<span class="prog-arrow">\u203A</span><div class="prog-free prog-free-green">FREE</div>`;
+  box.innerHTML=`
+    <div class="result-card">
+      <div class="result-card-title">${L.searchCoffeeTitle}</div>
+      ${linkedNote}
+      <div class="result-row"><span class="result-key">${L.rfName}</span><span class="result-val">${esc(data.name||'\u2014')}</span></div>
+      <div class="result-row"><span class="result-key">${L.rfPhone}</span><span class="result-val">${esc(normalizePhone(data.phone)||phone)}</span></div>
+      <div class="result-row"><span class="result-key">${L.rfConfirmed}</span><span class="result-val blue">${c}</span></div>
+      <div class="result-row"><span class="result-key">${L.rfRedeemed}</span><span class="result-val">${data.freeRedeemed||0}</span></div>
+      <div class="prog-track">${track}</div>
+      <div class="prog-lbl">${rewardReady?'':L.coffeeProgressLbl(mod,remaining)}</div>
+      ${rewardReady
+        ? `<div class="prog-free-banner">
+             ${L.freeCoffeeReady}
+             ${freePending>1?`<span style="font-size:11px;display:block;margin-top:4px;opacity:.8">(${freePending} ${L.freePendingCount})</span>`:''}
+           </div>
+           <button class="redeem-btn" onclick="redeemCoffee(${jsq(phone)},this)">${L.redeemCoffeeBtn}</button>`
+        : ''}
+      <button class="redeem-btn" style="margin-top:10px;background:linear-gradient(135deg,#0369a1,#075985)"
+        onclick="staffAddCoffee(${jsq(phone)},this)">${L.addCoffeeBtn}</button>
+    </div>`;
 }
 
 function renderHistory(history, L){
@@ -876,7 +965,7 @@ function renderHistory(history, L){
     return `<div class="history-row">
       <div class="history-icon">${icon}</div>
       <div class="history-info">
-        <div class="history-date">${item.date||'\u2014'}</div>
+        <div class="history-date">${esc(item.date||'\u2014')}</div>
         <div class="history-loc">${esc(item.location||'')}</div>
       </div>
       <div class="history-badge ${cls}">${lbl}</div>
@@ -888,134 +977,96 @@ function renderHistory(history, L){
   </div>`;
 }
 
-async function fetchHistory(phone, plate){
-  try{
-    const url=`${API_URL}?action=getCustomerProgress&phone=${encodeURIComponent(phone)}&plate=${encodeURIComponent(plate||'')}&token=${API_TOKEN}`;
-    return await (await fetch(url)).json();
-  }catch(e){ return null; }
-}
-
-async function searchWash(phone, plate){
+function renderWash(data, phone, plate){
   const L=t();
   const box=document.getElementById('wash-result');
-  if(!phone && !plate){ box.innerHTML=''; return null; }
-  box.innerHTML=`<div class="loading"><span class="spinner"></span>${L.loading}</div>`;
-  const isPhone=!!phone;
-  try{
-    let data;
-    if(isPhone){
-      const url=`${API_URL}?action=searchWashReward&phone=${encodeURIComponent(phone)}&token=${API_TOKEN}`;
-      data=await (await fetch(url)).json();
-    } else {
-      const url=`${API_URL}?action=searchWashByPlate&plate=${encodeURIComponent(plate)}&token=${API_TOKEN}`;
-      data=await (await fetch(url)).json();
-    }
-    if(!data.found){
-      box.innerHTML=`
-        <div class="result-card">
-          <div class="result-card-title">${L.searchWashTitle}</div>
-          <div style="font-size:13px;color:var(--muted);margin-bottom:12px">${L.notFoundAddWash}</div>
-          ${plate?`<div style="font-size:12px;color:var(--label);margin-bottom:10px">Plate: <strong style="font-family:var(--mono)">${esc(plate)}</strong></div>`:''}
-          <button class="redeem-btn redeem-btn-red" onclick="staffAddWashFromSearch('${esc(plate)}','${esc(phone)}',this)">${L.addWashBtn}</button>
-        </div>`;
-      return data;
-    }
-    const c=data.confirmedWashes||0;
-    const mod=c%3; const remaining=3-mod;
-    const rewardReady=data.rewardReady||false; const freePending=data.freePending||0;
-    let track='';
-    for(let i=0;i<3;i++){
-      track+=`<div class="prog-dot${i<mod?' lit-red':''}">${i<mod?'\u2713':i+1}</div>`;
-      if(i<2) track+='<span class="prog-arrow">\u203A</span>';
-    }
-    track+=`<span class="prog-arrow">\u203A</span><div class="prog-free prog-free-red">FREE</div>`;
-    const addPhone=data.phone||phone;
+  if(!phone && !plate){ box.innerHTML=''; return; }
+  if(!data){ box.innerHTML=`<div class="err-inline">${L.toastErr}</div>`; return; }
+  if(!data.found){
     box.innerHTML=`
       <div class="result-card">
         <div class="result-card-title">${L.searchWashTitle}</div>
-        ${data.phone?`<div class="result-row"><span class="result-key">${L.rfPhone}</span><span class="result-val">${esc(normalizePhone(data.phone))}</span></div>`:''}
-        ${plate?`<div class="result-row"><span class="result-key">${L.rfPlate}</span><span class="result-val">${esc(plate)}</span></div>`:''}
-        <div class="result-row"><span class="result-key">${L.rfWashes}</span><span class="result-val red">${c}</span></div>
-        <div class="result-row"><span class="result-key">${L.rfRedeemed}</span><span class="result-val">${data.freeRedeemed||0}</span></div>
-        <div class="prog-track">${track}</div>
-        <div class="prog-lbl">${rewardReady?'':L.washProgressLbl(mod,remaining)}</div>
-        ${rewardReady?`<div class="prog-free-banner">${L.freeWashReady}${freePending>1?`<span style="font-size:11px;display:block;margin-top:4px;opacity:.8">(${freePending} ${L.freePendingCount})</span>`:''}</div><button class="redeem-btn redeem-btn-red" onclick="redeemWash('${esc(addPhone)}',this)">${L.redeemWashBtn}</button>`:''}
-        <button class="redeem-btn redeem-btn-red" style="margin-top:10px;background:linear-gradient(135deg,#b91c1c,#991b1b)"
-          onclick="staffAddWashFromSearch('${esc(plate)}','${esc(addPhone)}',this)">${L.addWashBtn}</button>
+        <div style="font-size:13px;color:var(--muted);margin-bottom:12px">${phone?L.notFoundAddWash:L.notFoundAddWashPlate}</div>
+        ${plate?`<div style="font-size:12px;color:var(--label);margin-bottom:10px">${L.rfPlate}: <strong style="font-family:var(--mono)">${esc(plate)}</strong></div>`:''}
+        <button class="redeem-btn redeem-btn-red" onclick="staffAddWashFromSearch(${jsq(plate)},${jsq(phone)},this)">${L.addWashBtn}</button>
       </div>`;
-    return data;
-  }catch(e){ box.innerHTML=`<div class="err-inline">${L.toastErr}</div>`; return null; }
+    return;
+  }
+  const c=data.confirmedWashes||0;
+  const mod=c%3; const remaining=3-mod;
+  const rewardReady=data.rewardReady||false; const freePending=data.freePending||0;
+  let track='';
+  for(let i=0;i<3;i++){
+    track+=`<div class="prog-dot${i<mod?' lit-red':''}">${i<mod?'\u2713':i+1}</div>`;
+    if(i<2) track+='<span class="prog-arrow">\u203A</span>';
+  }
+  track+=`<span class="prog-arrow">\u203A</span><div class="prog-free prog-free-red">FREE</div>`;
+  const addPhone=normalizePhone(data.phone)||phone;
+  box.innerHTML=`
+    <div class="result-card">
+      <div class="result-card-title">${L.searchWashTitle}</div>
+      ${addPhone?`<div class="result-row"><span class="result-key">${L.rfPhone}</span><span class="result-val">${esc(addPhone)}</span></div>`:''}
+      ${plate?`<div class="result-row"><span class="result-key">${L.rfPlate}</span><span class="result-val">${esc(plate)}</span></div>`:''}
+      <div class="result-row"><span class="result-key">${L.rfWashes}</span><span class="result-val red">${c}</span></div>
+      <div class="result-row"><span class="result-key">${L.rfRedeemed}</span><span class="result-val">${data.freeRedeemed||0}</span></div>
+      <div class="prog-track">${track}</div>
+      <div class="prog-lbl">${rewardReady?'':L.washProgressLbl(mod,remaining)}</div>
+      ${rewardReady?`<div class="prog-free-banner">${addPhone?L.freeWashReady:L.freeWashReadyPlate}${freePending>1?`<span style="font-size:11px;display:block;margin-top:4px;opacity:.8">(${freePending} ${L.freePendingCount})</span>`:''}</div><button class="redeem-btn redeem-btn-red" onclick="redeemWash(${jsq(addPhone)},this,${jsq(plate)})">${L.redeemWashBtn}</button>`:''}
+      <button class="redeem-btn redeem-btn-red" style="margin-top:10px;background:linear-gradient(135deg,#b91c1c,#991b1b)"
+        onclick="staffAddWashFromSearch(${jsq(plate)},${jsq(addPhone)},this)">${L.addWashBtn}</button>
+    </div>`;
 }
 
 async function staffAddWashFromSearch(plate, phone, btn){
   const L=t();
   const name=await promptStaffName(); if(!name) return;
-  btn.disabled=true; btn.textContent='\u2026';
-  try{
-    const res=await fetch(API_URL,{method:'POST',body:JSON.stringify({
-      action:'staffAddWash',phone,plate,station,staffName:name,token:API_TOKEN,date:todayStr()
-    })});
-    const data=await res.json();
-    if(data.success){ showToast(L.addSuccess,'success'); await rerunSearch(); }
-    else{ btn.disabled=false; btn.textContent=L.addWashBtn; showToast(data.error||L.addErr,'error'); }
-  }catch(e){ btn.disabled=false; btn.textContent=L.addWashBtn; showToast(L.addErr,'error'); }
+  await runWrite(btn, L.addWashBtn, {action:'staffAddWash', phone, plate, staffName:name},
+    ()=>{ showToast(L.addSuccess,'success'); return rerunSearch(); }, L.addErr);
 }
 
-async function searchPlate(phone, plate){
+function renderMonthly(data, phone, plate){
   const L=t();
   const box=document.getElementById('plate-result');
-  if(!phone && !plate){ box.innerHTML=''; return null; }
-  box.innerHTML=`<div class="loading"><span class="spinner"></span>${L.loading}</div>`;
+  if(!phone && !plate){ box.innerHTML=''; return; }
+  if(!data){ box.innerHTML=`<div class="err-inline">${L.toastErr}</div>`; return; }
   const isPhone=!!phone;
-  try{
-    let data;
-    if(isPhone){
-      const url=`${API_URL}?action=searchMonthlyByPhone&phone=${encodeURIComponent(phone)}&token=${API_TOKEN}`;
-      const res=await fetch(url); data=await res.json();
-    } else {
-      const url=`${API_URL}?action=searchPlate&plate=${encodeURIComponent(plate)}&token=${API_TOKEN}`;
-      const res=await fetch(url); data=await res.json();
-    }
-    const resolvedPlate = data.plate || plate;
-    const resolvedPhone = data.phone ? normalizePhone(data.phone) : phone;
-    if(!data.found){
-      box.innerHTML=`
-        <div class="result-card">
-          <div class="result-card-title">${L.searchMonthlyTitle}</div>
-          <div style="font-size:13px;color:var(--muted);margin-bottom:14px">${isPhone?L.notFoundMonthlyPhone:L.notFoundMonthly}</div>
-          ${renderMonthlyForm(resolvedPlate, resolvedPhone)}
-        </div>`;
-      return data;
-    }
-    const todayDate=new Date().toISOString().slice(0,10);
-    const expired=data.expiryDate && data.expiryDate < todayDate;
-    const washedToday=data.washedToday||false;
-    const expiredLabel=lang==='zh'?'\u4F1A\u5458\u5DF2\u5230\u671F\uFF0C\u5728\u4E0B\u65B9\u7EED\u8D39\uFF1A':'Membership expired \u2014 renew below:';
-    const renewLabel  =lang==='zh'?'\u7EED\u8D39\u6216\u66F4\u6539\u5957\u9910\uFF1A':'Renew or update membership:';
-    const washBtnHtml = expired
-      ? `<div class="err-inline" style="margin-top:12px">${L.membershipExpiredErr||'Membership expired.'}</div>`
-      : washedToday
-        ? `<button class="redeem-btn" style="margin-top:12px;background:var(--bp-green-dark);opacity:.7;cursor:default" disabled>${L.alreadyWashedToday}</button>`
-        : `<button class="redeem-btn" style="margin-top:12px;background:linear-gradient(135deg,var(--sinopec-red),var(--sinopec-red-dark))"
-             onclick="confirmMonthlyWash('${esc(data.plate||resolvedPlate)}','${esc(data.phone||resolvedPhone)}',this)"
-           >${L.confirmMonthlyWashBtn}</button>`;
+  const resolvedPlate = data.plate || plate;
+  const resolvedPhone = data.phone ? normalizePhone(data.phone) : phone;
+  if(!data.found){
     box.innerHTML=`
       <div class="result-card">
         <div class="result-card-title">${L.searchMonthlyTitle}</div>
-        <div class="result-row"><span class="result-key">${L.rfPlate}</span><span class="result-val">${esc(data.plate||'')}</span></div>
-        <div class="result-row"><span class="result-key">${L.rfPhone}</span><span class="result-val">${esc(data.phone||'\u2014')}</span></div>
-        <div class="result-row"><span class="result-key">${L.rfTier}</span><span class="result-val blue">${esc(data.monthlyTier||'Monthly')}</span></div>
-        <div class="result-row"><span class="result-key">${L.rfExpiry}</span>
-          <span class="result-val ${expired?'red':'green'}">${data.expiryDate||'\u2014'}${expired?' \u26A0\uFE0F':''}</span></div>
-        <div class="result-row"><span class="result-key">${L.rfTotalWashes}</span><span class="result-val">${data.confirmedWashes||0}</span></div>
-        ${washBtnHtml}
-        <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
-          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">${expired?expiredLabel:renewLabel}</div>
-          ${renderMonthlyForm(data.plate||resolvedPlate, data.phone||resolvedPhone)}
-        </div>
+        <div style="font-size:13px;color:var(--muted);margin-bottom:14px">${isPhone?L.notFoundMonthlyPhone:L.notFoundMonthly}</div>
+        ${renderMonthlyForm(resolvedPlate, resolvedPhone)}
       </div>`;
-    return data;
-  }catch(e){ box.innerHTML=`<div class="err-inline">${L.toastErr}</div>`; return null; }
+    return;
+  }
+  const expired=data.expiryDate && data.expiryDate < todayStr();     // local date (not UTC)
+  const washedToday=data.washedToday||false;
+  const expiredLabel=lang==='zh'?'\u4F1A\u5458\u5DF2\u5230\u671F\uFF0C\u5728\u4E0B\u65B9\u7EED\u8D39\uFF1A':'Membership expired \u2014 renew below:';
+  const renewLabel  =lang==='zh'?'\u7EED\u8D39\u6216\u66F4\u6539\u5957\u9910\uFF1A':'Renew or update membership:';
+  const washBtnHtml = expired
+    ? `<div class="err-inline" style="margin-top:12px">${L.membershipExpiredErr||'Membership expired.'}</div>`
+    : washedToday
+      ? `<button class="redeem-btn" style="margin-top:12px;background:var(--bp-green-dark);opacity:.7;cursor:default" disabled>${L.alreadyWashedToday}</button>`
+      : `<button class="redeem-btn" style="margin-top:12px;background:linear-gradient(135deg,var(--sinopec-red),var(--sinopec-red-dark))"
+           onclick="confirmMonthlyWash(${jsq(resolvedPlate)},${jsq(resolvedPhone)},this)"
+         >${L.confirmMonthlyWashBtn}</button>`;
+  box.innerHTML=`
+    <div class="result-card">
+      <div class="result-card-title">${L.searchMonthlyTitle}</div>
+      <div class="result-row"><span class="result-key">${L.rfPlate}</span><span class="result-val">${esc(data.plate||'')}</span></div>
+      <div class="result-row"><span class="result-key">${L.rfPhone}</span><span class="result-val">${esc(resolvedPhone||'\u2014')}</span></div>
+      <div class="result-row"><span class="result-key">${L.rfTier}</span><span class="result-val blue">${esc(data.monthlyTier||'Monthly')}</span></div>
+      <div class="result-row"><span class="result-key">${L.rfExpiry}</span>
+        <span class="result-val ${expired?'red':'green'}">${esc(data.expiryDate||'\u2014')}${expired?' \u26A0\uFE0F':''}</span></div>
+      <div class="result-row"><span class="result-key">${L.rfTotalWashes}</span><span class="result-val">${data.confirmedWashes||0}</span></div>
+      ${washBtnHtml}
+      <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">${expired?expiredLabel:renewLabel}</div>
+        ${renderMonthlyForm(resolvedPlate, resolvedPhone)}
+      </div>
+    </div>`;
 }
 
 async function confirmMonthlyWash(plate, phone, btn){
@@ -1024,11 +1075,7 @@ async function confirmMonthlyWash(plate, phone, btn){
   const name=await promptStaffName(); if(!name) return;
   btn.disabled=true; btn.textContent='\u2026';
   try{
-    const res=await fetch(API_URL,{method:'POST',body:JSON.stringify({
-      action:'staffConfirmMonthlyWash', plate, phone, station,
-      staffName:name, token:API_TOKEN, date:todayStr()
-    })});
-    const data=await res.json();
+    const data=await postWrite({action:'staffConfirmMonthlyWash', plate, phone, staffName:name});
     if(data.success){
       showToast(L.confirmMonthlyWashSuccess,'success');
       await rerunSearch();
@@ -1113,11 +1160,7 @@ async function staffAddMonthly(btn){
   if(!name) return;
   btn.disabled=true; btn.textContent='\u2026';
   try{
-    const res=await fetch(API_URL,{method:'POST',body:JSON.stringify({
-      action:'staffAddMonthly', plate, phone, tier, station,
-      staffName:name, token:API_TOKEN, date:todayStr()
-    })});
-    const data=await res.json();
+    const data=await postWrite({action:'staffAddMonthly', plate, phone, tier, staffName:name});
     if(data.success){
       if(data.ticketIssued===false){ showToast(L.noTicketWarn(data.renewed),'error'); alert(L.noTicketWarn(data.renewed)); }
       else showToast(L.addMonthlySuccess,'success');
@@ -1215,43 +1258,8 @@ async function staffAddCoffee(phone, btn){
   if(!confirm(L.addConfirmCoffee(phone))) return;
   const name=await promptStaffName();
   if(!name) return;
-  btn.disabled=true; btn.textContent='\u2026';
-  try{
-    const res=await fetch(API_URL,{method:'POST',body:JSON.stringify({
-      action:'staffAddCoffee', phone, station, staffName:name,
-      token:API_TOKEN, date:todayStr()
-    })});
-    const data=await res.json();
-    if(data.success){
-      showToast(L.addSuccess,'success');
-      await rerunSearch();
-    } else {
-      btn.disabled=false; btn.textContent=L.addCoffeeBtn;
-      showToast(data.error||L.addErr,'error');
-    }
-  }catch(e){ btn.disabled=false; btn.textContent=L.addCoffeeBtn; showToast(L.addErr,'error'); }
-}
-
-async function staffAddWash(phone, btn){
-  const L=t();
-  if(!confirm(L.addConfirmWash(phone))) return;
-  const name=await promptStaffName();
-  if(!name) return;
-  btn.disabled=true; btn.textContent='\u2026';
-  try{
-    const res=await fetch(API_URL,{method:'POST',body:JSON.stringify({
-      action:'staffAddWash', phone, station, staffName:name,
-      token:API_TOKEN, date:todayStr()
-    })});
-    const data=await res.json();
-    if(data.success){
-      showToast(L.addSuccess,'success');
-      await rerunSearch();
-    } else {
-      btn.disabled=false; btn.textContent=L.addWashBtn;
-      showToast(data.error||L.addErr,'error');
-    }
-  }catch(e){ btn.disabled=false; btn.textContent=L.addWashBtn; showToast(L.addErr,'error'); }
+  await runWrite(btn, L.addCoffeeBtn, {action:'staffAddCoffee', phone, staffName:name},
+    ()=>{ showToast(L.addSuccess,'success'); return rerunSearch(); }, L.addErr);
 }
 
 function todayStr(){
@@ -1264,43 +1272,21 @@ async function redeemCoffee(phone, btn){
   if(!confirm(L.redeemConfirmCoffee)) return;
   const name=await promptStaffName();
   if(!name) return;
-  btn.disabled=true; btn.textContent='\u2026';
-  try{
-    const res=await fetch(API_URL,{method:'POST',body:JSON.stringify({action:'redeemCoffee',phone,token:API_TOKEN,staffName:name})});
-    const data=await res.json();
-    if(data.success){
-      btn.textContent='\u2713 '+L.redeemSuccess;
-      btn.style.background='var(--bp-green-dark)';
-      showToast(L.redeemSuccess,'success');
-    } else {
-      btn.disabled=false; btn.textContent=L.redeemCoffeeBtn;
-      showToast(L.redeemErr,'error');
-    }
-  }catch(e){ btn.disabled=false; btn.textContent=L.redeemCoffeeBtn; showToast(L.redeemErr,'error'); }
+  await runWrite(btn, L.redeemCoffeeBtn, {action:'redeemCoffee', phone, staffName:name},
+    ()=>{ showToast(L.redeemSuccess,'success'); return rerunSearch(); }, L.redeemErr);
 }
 
-async function redeemWash(phone, btn){
+async function redeemWash(phone, btn, plate){
   const L=t();
   if(!confirm(L.redeemConfirmWash)) return;
   const name=await promptStaffName();
   if(!name) return;
-  btn.disabled=true; btn.textContent='\u2026';
-  try{
-    const res=await fetch(API_URL,{method:'POST',body:JSON.stringify({action:'redeemWash',phone,token:API_TOKEN,staffName:name})});
-    const data=await res.json();
-    if(data.success){
-      btn.textContent='\u2713 '+L.redeemSuccess;
-      btn.style.background='var(--sinopec-red-dark)';
-      showToast(L.redeemSuccess,'success');
-    } else {
-      btn.disabled=false; btn.textContent=L.redeemWashBtn;
-      showToast(L.redeemErr,'error');
-    }
-  }catch(e){ btn.disabled=false; btn.textContent=L.redeemWashBtn; showToast(L.redeemErr,'error'); }
+  await runWrite(btn, L.redeemWashBtn, {action:'redeemWash', phone, plate:plate||'', staffName:name},
+    ()=>{ showToast(L.redeemSuccess,'success'); return rerunSearch(); }, L.redeemErr);
 }
 
 function esc(str){
-  return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(str==null?'':str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 function normalizePhone(raw){
   const s=String(raw||'').replace(/\s/g,'').trim();
